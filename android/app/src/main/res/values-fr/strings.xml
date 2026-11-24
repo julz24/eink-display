@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cadre e-ink</string>
+    <string name="share_label">Envoyer au cadre e-ink</string>
+    <string name="searching">Recherche du cadre sur ton WiFi…</string>
+    <string name="none_found">Aucun cadre trouvé pour l\'instant. Le téléphone doit être sur le même WiFi que le cadre.</string>
+    <string name="found">Cadres trouvés</string>
+    <string name="manual">Ou entre son adresse IP</string>
+    <string name="connect">Connecter</string>
+    <string name="search_again">Rechercher à nouveau</string>
+    <string name="unreachable">Impossible de joindre le cadre à %1$s.</string>
+    <string name="checking">Connexion à %1$s…</string>
+    <string name="preparing">Préparation de %1$d image(s)…</string>
+    <string name="fw_old">Mets à jour le firmware du cadre (1.9.3 ou plus) pour partager des photos depuis l\'app.</string>
+    <string name="share_wait">Les photos s\'ouvriront une fois le cadre connecté.</string>
+</resources>

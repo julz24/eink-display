@@ -1,0 +1,50 @@
+name: Android app (APK)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk CadreEink.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CadreEink-apk
+          path: android/CadreEink.apk
+
+      # Always-current download link: Releases -> "Android app (latest)"
+      - name: Publish release "android-latest"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-latest --yes --cleanup-tag || true
+          gh release create android-latest CadreEink.apk \
+            --title "Android app (latest)" \
+            --notes "APK built automatically from commit ${GITHUB_SHA::7}. On your phone: download CadreEink.apk and open it to install." \
+            --target "$GITHUB_SHA" --latest

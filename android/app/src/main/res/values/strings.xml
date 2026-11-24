@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">E-ink frame</string>
+    <string name="share_label">Send to the e-ink frame</string>
+    <string name="searching">Looking for the frame on your WiFi…</string>
+    <string name="none_found">No frame found yet. The phone must be on the same WiFi as the frame.</string>
+    <string name="found">Frames found</string>
+    <string name="manual">Or enter its IP address</string>
+    <string name="connect">Connect</string>
+    <string name="search_again">Search again</string>
+    <string name="unreachable">Can\'t reach the frame at %1$s.</string>
+    <string name="checking">Connecting to %1$s…</string>
+    <string name="preparing">Preparing %1$d image(s)…</string>
+    <string name="fw_old">Update the frame\'s firmware (1.9.3 or later) to share photos from the app.</string>
+    <string name="share_wait">The photos will open once the frame is connected.</string>
+</resources>
