@@ -74,7 +74,7 @@ bool   listMultiDay = false;           // multi-day list (NFL/CFL week): the day
 #define DEF_WIFI_SSID ""
 #define DEF_WIFI_PASS ""
 #define HOSTNAME      "cadre-eink"
-#define FW_VERSION    "1.9.6"
+#define FW_VERSION    "1.9.7"
 #define OTA_PASS      ""      // OTA password for the Arduino IDE (empty = none)
 #define AP_SSID       "Cadre-Eink-Setup"
 
@@ -1886,9 +1886,12 @@ void teamRow(const Game& g, int y, const String& me) {
     r = us + "-" + them;
     if (g.st == "post") {
       int a = us.toInt(), b = them.toInt();
-      r += a > b ? LG(" V", " W") : a < b ? LG(" D", " L") : LG(" N", " T");
       String d = g.det; d.toUpperCase();
-      if (d.indexOf("/SO") >= 0) r += LG(" TB", " SO"); else if (d.indexOf("OT") >= 0) r += LG(" Pr.", " OT");
+      bool so = d.indexOf("/SO") >= 0, ot = !so && d.indexOf("OT") >= 0;
+      // Overtime / shootout: V/P, D/P, V/TB, D/TB (FR) - OTW, OTL, SOW, SOL (EN)
+      if (a > b)      r += so ? LG(" V/TB", " SOW") : ot ? LG(" V/P", " OTW") : LG(" V", " W");
+      else if (a < b) r += so ? LG(" D/TB", " SOL") : ot ? LG(" D/P", " OTL") : LG(" D", " L");
+      else            r += LG(" N", " T");
     }
   }
   SF(g.st == "in" ? u8g2_font_helvB18_tf : u8g2_font_helvR18_tf);
