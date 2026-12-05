@@ -65,8 +65,7 @@
 struct Game { time_t t = 0; String away, home, as, hs, st, det; int wk = 0; };
 struct GrayImg { uint8_t* px = nullptr; int w = 0, h = 0, stride = 0; };   // grayscale image
 struct LogoBmp { uint8_t* bits = nullptr; int w = 0, h = 0; uint32_t failAt = 0; };   // 1-bit league logo
-String sportsLeague, sportsLogoUrl;   // current sports slide (set by slideSports)
-bool   sportsLogoOn = true;
+String sportsLeague;   // current sports slide (set by slideSports)
 bool   listMultiDay = false;           // multi-day list (NFL/CFL week): the day is added to the time
 
 // ======================= Defaults =======================
@@ -74,7 +73,7 @@ bool   listMultiDay = false;           // multi-day list (NFL/CFL week): the day
 #define DEF_WIFI_SSID ""
 #define DEF_WIFI_PASS ""
 #define HOSTNAME      "cadre-eink"
-#define FW_VERSION    "1.9.8"
+#define FW_VERSION    "1.9.9"
 #define OTA_PASS      ""      // OTA password for the Arduino IDE (empty = none)
 #define AP_SSID       "Cadre-Eink-Setup"
 
@@ -2216,8 +2215,6 @@ bool slideF1(String& err) {
 bool slideSports(JsonObject sl, String& err) {
   String lg = sl["league"] | "nhl"; lg.toLowerCase();
   sportsLeague = lg;
-  sportsLogoUrl = sl["logo"] | ""; sportsLogoUrl.trim();
-  sportsLogoOn = sl["showLogo"] | true;
   if (lg == "f1") return slideF1(err);
   String team = sl["team"] | ""; team.trim();
   if (lg == "cfl") return slideCFL(team, err);
@@ -2494,7 +2491,7 @@ String espnLogoUrl(const String& lg, String& err) {
   if (lg == "f1") base = "https://site.api.espn.com/apis/site/v2/sports/racing/f1";
   else {
     String sport, league;
-    if (!espnLeague(lg, sport, league)) { err = String(LG("pas de logo ESPN pour ", "no ESPN logo for ")) + leagueName(lg) + LG(" (mets une adresse dans la tuile)", " (enter an address in the tile)"); return ""; }
+    if (!espnLeague(lg, sport, league)) { err = String(LG("pas de logo ESPN pour ", "no ESPN logo for ")) + leagueName(lg); return ""; }
     base = "https://site.api.espn.com/apis/site/v2/sports/" + sport + "/" + league;
   }
   JsonDocument f;
@@ -2517,11 +2514,10 @@ String espnLogoUrl(const String& lg, String& err) {
 
 // Downloads, trims the margins, shrinks and converts to black and white (threshold); kept in memory until reboot
 LogoBmp* leagueLogo(const String& lg) {
-  LogoBmp& L = logoCache[lg + "|" + sportsLogoUrl];
+  LogoBmp& L = logoCache[lg];
   if (L.bits) return &L;
   if (L.failAt && millis() - L.failAt < 3600000UL) return nullptr;   // recent failure: retry in 1 h
-  String err, url = sportsLogoUrl;
-  if (!url.length()) url = espnLogoUrl(lg, err);
+  String err, url = espnLogoUrl(lg, err);
   uint8_t* buf = nullptr; size_t len = 0;
   GrayImg g;
   bool ok = url.length() && (buf = httpDownload(url, len, err, 3 * 1024 * 1024)) && decodeGray(buf, len, 1, g, err);
@@ -2561,7 +2557,7 @@ LogoBmp* leagueLogo(const String& lg) {
 // Minimal sports header bar: league logo (or name), info in the middle, info on the right. Returns the top of the content.
 int leagueBar(const String& mid, const String& right) {
   int x = 24;
-  LogoBmp* L = sportsLogoOn ? leagueLogo(sportsLeague) : nullptr;
+  LogoBmp* L = leagueLogo(sportsLeague);   // falls back to the league name (e.g. CFL: no ESPN logo)
   if (L) {
     int oy = 6 + (LOGO_H - L->h) / 2, rb = (L->w + 7) / 8;
     for (int y = 0; y < L->h; y++) for (int i = 0; i < L->w; i++)

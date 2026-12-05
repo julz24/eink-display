@@ -165,10 +165,10 @@ const EN_T={
 'La taille du texte agrandit le titre et le nombre de jours. Le jour même, un message de fête remplace le décompte.':'The text size enlarges the title and the number of days. On the day itself, a holiday greeting replaces the countdown.',
 'Le texte suit la langue de l’écran (FR/EN).':'The text follows the screen language (FR/EN).','Symboles Yahoo (max 6, séparés par des virgules)':'Yahoo symbols (max 6, comma separated)',
 'Exemples : ^GSPC (S&amp;P 500), ^GSPTSE (TSX), SHOP.TO, BTC-USD, CAD=X. Pour choisir le nom affiché : <b>RY.TO:Banque Royale</b>.':'Examples: ^GSPC (S&amp;P 500), ^GSPTSE (TSX), SHOP.TO, BTC-USD, CAD=X. To choose the displayed name: <b>RY.TO:Royal Bank</b>.',
-'Afficher le nom de la société (sinon le symbole)':'Show the company name (otherwise the symbol)','Ligue':'League','Logo de la ligue en haut (sinon son nom)':'League logo at the top (otherwise its name)',
-'Adresse du logo (facultatif)':'Logo address (optional)','vide = logo officiel ESPN':'empty = official ESPN logo',
-'ESPN ne fournit pas de logo CFL : colle l’adresse d’une image PNG ou JPEG, sinon « CFL » s’affiche en texte.':'ESPN has no CFL logo: paste the address of a PNG or JPEG image, otherwise "CFL" is shown as text.',
-'Vide = logo officiel fourni par ESPN, converti en noir et blanc et gardé en mémoire.':'Empty = official logo from ESPN, converted to black and white and kept in memory.',
+'Afficher le nom de la société (sinon le symbole)':'Show the company name (otherwise the symbol)',
+
+
+
 'Prochaine course et dernier podium. Pendant 3 jours après un Grand Prix : le résultat complet. Le classement des pilotes est toujours affiché.':'Next race and last podium. For 3 days after a Grand Prix: the full result. The driver standings are always shown.',
 'Équipe':'Team','Chargement des équipes…':'Loading teams…','« Tous les matchs » : matchs du jour (ou du prochain jour de matchs), répartis en pages si la liste dépasse l’écran.':'"All games": today\'s games (or the next game day), split into pages if the list does not fit.',
 'Source':'Source','Photos locales (rotation)':'Local photos (rotating)','URL web (JPEG)':'Web URL (JPEG)','Cadrage':'Fit','Gère tes photos dans Système › Photos.':'Manage your photos in System › Photos.',
@@ -357,11 +357,7 @@ function fieldsFor(d){switch(d.type){
  case 'onthisday':return '<p class="hint">'+t('Le texte suit la langue de l’écran (FR/EN).')+'</p>';
  case 'stocks':return F.txt('symbols',t('Symboles Yahoo (max 6, séparés par des virgules)'),'^GSPC,^GSPTSE,AAPL')+'<p class="hint">'+t('Exemples : ^GSPC (S&amp;P 500), ^GSPTSE (TSX), SHOP.TO, BTC-USD, CAD=X. Pour choisir le nom affiché : <b>RY.TO:Banque Royale</b>.')+'</p>'+F.sw('names',t('Afficher le nom de la société (sinon le symbole)'));
  case 'sports':{const L=LEAGUES[d.league]||LEAGUES.nhl;
-  return F.sel('league',t('Ligue'),Object.fromEntries(Object.entries(LEAGUES).map(([k,v])=>[k,t(v.n)])),true)
-  +F.sw('showLogo',t('Logo de la ligue en haut (sinon son nom)'))
-  +(d.showLogo!==false?F.txt('logo',t('Adresse du logo (facultatif)'),d.league==='cfl'?'https://…/logo-cfl.png':t('vide = logo officiel ESPN'))
-    +'<p class="hint">'+t(d.league==='cfl'?'ESPN ne fournit pas de logo CFL : colle l’adresse d’une image PNG ou JPEG, sinon « CFL » s’affiche en texte.':'Vide = logo officiel fourni par ESPN, converti en noir et blanc et gardé en mémoire.')+'</p>':'')
-  +(d.league==='f1'?'<p class="hint">'+t('Prochaine course et dernier podium. Pendant 3 jours après un Grand Prix : le résultat complet. Le classement des pilotes est toujours affiché.')+'</p>'
+  return (d.league==='f1'?'<p class="hint">'+t('Prochaine course et dernier podium. Pendant 3 jours après un Grand Prix : le résultat complet. Le classement des pilotes est toujours affiché.')+'</p>'
    :`<label class="f">${t('Équipe')}<select id="teamSel" disabled onchange="setTeam(this)"><option>${t('Chargement des équipes…')}</option></select></label><div id="teamAlt"></div>
      <p class="hint" id="teamHint">${t('« Tous les matchs » : matchs du jour (ou du prochain jour de matchs), répartis en pages si la liste dépasse l’écran.')}</p>`);}
  case 'photo':return F.sel('source',t('Source'),{local:t('Photos locales (rotation)'),web:t('URL web (JPEG)')},true)+(d.source==='web'?F.sel('fit',t('Cadrage'),fitsT())+webPicker():'<p class="hint">'+t('Gère tes photos dans Système › Photos.')+'</p>');
