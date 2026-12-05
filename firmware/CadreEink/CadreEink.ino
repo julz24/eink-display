@@ -73,7 +73,7 @@ bool   listMultiDay = false;           // multi-day list (NFL/CFL week): the day
 #define DEF_WIFI_SSID ""
 #define DEF_WIFI_PASS ""
 #define HOSTNAME      "cadre-eink"
-#define FW_VERSION    "2.0.0"
+#define FW_VERSION    "2.1.0"
 #define OTA_PASS      ""      // OTA password for the Arduino IDE (empty = none)
 #define AP_SSID       "Cadre-Eink-Setup"
 
@@ -2940,6 +2940,7 @@ void statusScreen(const String& big, const String& msg, const String& foot) {
 
 String slideLabel(JsonObject s) {
   String t = s["type"] | "";
+  if (t == "photo") { String src = s["source"] | "local"; if (src != "local" && src != "web") t = src; }   // image sources of the Photo slide
   String l = t == "weather" ? LG("Météo", "Weather") : t == "countdown" ? LG("Compte à rebours", "Countdown") : t == "onthisday" ? LG("Ce jour-là", "On this day") :
              t == "stocks" ? LG("Bourse", "Stocks") : t == "sports" ? "Sports" : t == "photo" ? "Photo" :
              t == "apod" ? LG("NASA, image du jour", "NASA picture of the day") : t == "wpotd" ? LG("Wikipédia, image du jour", "Wikipedia picture of the day") :
@@ -2963,6 +2964,7 @@ String slideLabel(JsonObject s) {
 
 bool renderSlide(JsonObject s, String& err) {
   String t = s["type"] | "";
+  if (t == "photo") { String src = s["source"] | "local"; if (src == "apod" || src == "wpotd" || src == "comic" || src == "newspaper") t = src; }
   clearCanvas();
   if (t == "weather")   return slideWeather(s, err);
   if (t == "countdown") return slideCountdown(s, err);
@@ -3060,12 +3062,21 @@ void defaultConfig() {
   o = s.add<JsonObject>(); o["type"] = "photo";     o["on"] = false; o["dur"] = 15; o["source"] = "local"; o["url"] = "";
 }
 
+void saveConfig();
 bool loadConfig() {
   File f = FFat.open("/config.json");
   if (!f) return false;
   DeserializationError e = deserializeJson(cfg, f);
   f.close();
-  return !e && cfg["slides"].is<JsonArray>();
+  if (e || !cfg["slides"].is<JsonArray>()) return false;
+  // 2.0: NASA, Wikipedia, comic and newspaper are sources of the Photo slide
+  bool mig = false;
+  for (JsonObject s : cfg["slides"].as<JsonArray>()) {
+    String t = s["type"] | "";
+    if (t == "apod" || t == "wpotd" || t == "comic" || t == "newspaper") { s["type"] = "photo"; s["source"] = t; mig = true; }
+  }
+  if (mig) { saveConfig(); Serial.println("[cfg] image slides moved into Photo"); }
+  return true;
 }
 
 void saveConfig() {
