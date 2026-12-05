@@ -109,6 +109,9 @@ progress{width:100%;height:10px}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:9px 15px;border-radius:10px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:40;max-width:90vw}
 #toast.on{opacity:1}
 .sechead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}.sechead h2{margin:0}
+.sechead .sp{flex:1}.ib.colb{width:32px;height:32px;border-radius:99px}.ib.colb svg{width:18px;height:18px}
+#colSum{display:none}
+#secSlides.closed #tiles,#secSlides.closed #reBtn{display:none}#secSlides.closed #colSum{display:inline}
 button.sm{padding:5px 12px;font-size:13px;border-radius:99px}
 .reorder .tile[data-i]{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .reorder .tile[data-i]:active{transform:none}
@@ -191,7 +194,7 @@ button.sm{padding:5px 12px;font-size:13px;border-radius:99px}
 <section id="secLive" data-ta="Écran en direct"><div class="live"><div class="screen"><img id="prev" data-talt="Aperçu de l'écran"></div>
 <div class="lbar"><div class="now"><b id="nowT">—</b><span id="nowS"></span></div>
 <button class="btn-i" id="nextBtn" onclick="nextSlide()"></button><button class="ib" id="refBtn" onclick="loadPrev()" data-tt="Rafraîchir l'aperçu"></button></div></div></section>
-<section id="secSlides"><div class="sechead"><h2 data-t="Diaporama">Diaporama</h2><button class="sm" id="reBtn" onclick="toggleReorder()"></button></div><div class="grid" id="tiles"></div></section>
+<section id="secSlides"><div class="sechead"><h2 data-t="Diaporama">Diaporama</h2><span class="sp"></span><span class="hint" id="colSum"></span><button class="sm" id="reBtn" onclick="toggleReorder()"></button><button class="ib colb" id="colBtn" onclick="toggleSlides()"></button></div><div class="grid" id="tiles"></div></section>
 <section id="secSys"><h2 data-t="Système">Système</h2><div class="grid" id="sys"></div></section>
 </main>
 <div class="ov" id="ov" onclick="if(event.target===this)closeM()"><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
@@ -276,7 +279,8 @@ const EN_T={
 'Kosovo':'Kosovo','Koweït':'Kuwait','Luxembourg':'Luxembourg','Malaisie':'Malaysia','Maroc':'Morocco','Mexique':'Mexico','Nouvelle-Zélande':'New Zealand','Pakistan':'Pakistan','Panama':'Panama','Pays-Bas':'Netherlands',
 'Philippines':'Philippines','Qatar':'Qatar','Roumanie':'Romania','Royaume-Uni':'United Kingdom','Russie':'Russia','Singapour':'Singapore','Slovaquie':'Slovakia','Suisse':'Switzerland','Suède':'Sweden','Taïwan':'Taiwan','Turquie':'Turkey','Émirats arabes unis':'United Arab Emirates',
 "Sans titre":"Untitled","Fête::décor":"Party","Choisis la date des vacances":"Pick the vacation date","Choisis une fête ou une date":"Pick a holiday or a date","Aucune (date libre)":"None (any date)","Fête supprimée":"Removed holiday","Ajouter une fête":"Add a holiday","Supprimer cette fête de la liste":"Remove this holiday from the list","Rétablir les fêtes supprimées ({0})":"Restore removed holidays ({0})","Date (vide = celle de la fête)":"Date (empty = the holiday’s)","Aucun (choisis une fête)":"None (pick a holiday)","Nouvelle fête":"New holiday","Nom (vide = aucun titre affiché)":"Name (empty = no title shown)","Ex. : Anniversaire de Julie":"E.g. Mom’s birthday","Revient chaque année":"Every year","Enregistrer la fête":"Save holiday","Choisis une date":"Pick a date","Fête ajoutée":"Holiday added","Supprimer « {0} » de la liste des fêtes ?":"Remove “{0}” from the holiday list?","Fête supprimée de la liste":"Holiday removed from the list",
-"Apparence":"Appearance","Thème":"Theme","Disposition":"Layout","Couleur d’accent":"Accent colour","Couleur de fond (Glass)":"Background colour (Glass)","Par défaut":"Default","Ce thème est toujours sombre.":"This theme is always dark.","Le bouton clair/sombre en haut s’applique à ce thème.":"The light/dark button at the top applies to this theme.","L’apparence est enregistrée dans le cadre : le navigateur et l’app suivent.":"The appearance is saved in the frame: the browser and the app follow it.","Classique":"Classic","Classique (une page)":"Classic (one page)","Onglets en haut":"Tabs at the top","Menu latéral groupé":"Grouped side menu","Contenu":"Content","Affichage":"Display","Aperçu de l’écran":"Screen preview","Menu":"Menu","Glassmorphism":"Glassmorphism","Material Design 3":"Material Design 3","Dark premium":"Dark premium"
+"Apparence":"Appearance","Thème":"Theme","Disposition":"Layout","Couleur d’accent":"Accent colour","Couleur de fond (Glass)":"Background colour (Glass)","Par défaut":"Default","Ce thème est toujours sombre.":"This theme is always dark.","Le bouton clair/sombre en haut s’applique à ce thème.":"The light/dark button at the top applies to this theme.","L’apparence est enregistrée dans le cadre : le navigateur et l’app suivent.":"The appearance is saved in the frame: the browser and the app follow it.","Classique":"Classic","Classique (une page)":"Classic (one page)","Onglets en haut":"Tabs at the top","Menu latéral groupé":"Grouped side menu","Contenu":"Content","Affichage":"Display","Aperçu de l’écran":"Screen preview","Menu":"Menu","Glassmorphism":"Glassmorphism","Material Design 3":"Material Design 3","Dark premium":"Dark premium",
+"Afficher les tuiles":"Show the tiles","Cacher les tuiles":"Hide the tiles","{0} diapos · {1} actives":"{0} slides · {1} on"
 };
 function t(s,...a){let r=LANG==='en'&&EN_T[s]!==undefined?EN_T[s]:s.split('::')[0];   // 'text::context' = same French text, different English
 a.forEach((v,i)=>{r=r.split('{'+i+'}').join(v);});return r;}
@@ -287,7 +291,7 @@ function applyStatic(){document.documentElement.lang=LANG;document.title=t('Cadr
  document.querySelectorAll('[data-ta]').forEach(e=>e.setAttribute('aria-label',t(e.dataset.ta)));
  document.querySelectorAll('[data-talt]').forEach(e=>e.alt=t(e.dataset.talt));
  const b=$('langBtn');b.textContent=LANG==='en'?'EN':'FR';b.title=LANG==='en'?'Language: English (switch to French)':'Langue : français (passer en anglais)';b.setAttribute('aria-label',b.title);
- $('reBtn').textContent=t(reorder?'Terminé':'Réorganiser');$('nextBtn').innerHTML=svg(I.next)+'<span>'+t('Suivante')+'</span>';setThemeBtn();}
+ setColBtn();$('reBtn').textContent=t(reorder?'Terminé':'Réorganiser');$('nextBtn').innerHTML=svg(I.next)+'<span>'+t('Suivante')+'</span>';setThemeBtn();}
 // The language is saved in the frame's config: the screen and every browser follow it
 async function toggleLang(){const nl=LANG==='en'?'fr':'en';const n=clone(cfg);n.lang=nl;
  LANG=nl;try{localStorage.setItem('lang',nl);}catch(e){}applyStatic();renderTiles();renderSys();if($('drw').classList.contains('on'))openInfo();
@@ -391,7 +395,7 @@ function renderSys(){
   {name:t('Photos'),ico:'images',tc:'#23797a',sub:photoCount==null?t('Photos locales'):t((LANG==='en'?photoCount!==1:photoCount>1)?'{0} photos':'{0} photo',photoCount),fn:'openPhotos()'},
   {name:t('Réglages'),ico:'gear',tc:'#555b66',sub:(cfg.city||t('Ville'))+(cfg.wifi_ssid?' · '+cfg.wifi_ssid:''),fn:'openSettings()'},
   {name:t('Mise à jour'),ico:'update',tc:'#2f5bd3',sub:t('Firmware {0}',st.fw||'?'),fn:'openOta()'}];
-renderNav();
+renderNav();setColBtn();
  $('sys').innerHTML=items.map(t=>tileHtml(t,`onclick="${t.fn}" onkeydown="if(event.key==='Enter')${t.fn}"`)+'</div>').join('');}
 
 // Sends a NEW config; the page only adopts it after the frame answers (no duplicate if the send fails).
@@ -642,6 +646,13 @@ function cycleTheme(){const t=THEMES[(THEMES.indexOf(curTheme())+1)%3];
 
 // ---------- Drag-and-drop reordering (mouse and touch) ----------
 let reorder=false,drag=null,orderDirty=false;
+
+// ---------- Collapse the slide tiles (display only: the slideshow keeps running) ----------
+function slidesClosed(){try{return localStorage.getItem('slidesClosed')==='1';}catch(e){return false;}}
+function setColBtn(){const c=slidesClosed(),b=$('colBtn'),s=$('secSlides');if(!b||!s)return;s.classList.toggle('closed',c);
+ b.innerHTML=svg(c?'<path d="M6 9l6 6 6-6"/>':'<path d="M6 15l6-6 6 6"/>');b.title=t(c?'Afficher les tuiles':'Cacher les tuiles');b.setAttribute('aria-label',b.title);b.setAttribute('aria-expanded',String(!c));
+ try{const n=(cfg&&cfg.slides)||[];$('colSum').textContent=t('{0} diapos · {1} actives',n.length,n.filter(x=>x.on!==false).length);}catch(e){}}
+function toggleSlides(){if(reorder)toggleReorder();try{localStorage.setItem('slidesClosed',slidesClosed()?'0':'1');}catch(e){}setColBtn();}
 async function toggleReorder(){reorder=!reorder;const b=$('reBtn');b.textContent=t(reorder?'Terminé':'Réorganiser');b.classList.toggle('pri',reorder);
  $('tiles').classList.toggle('reorder',reorder);renderTiles();
  if(reorder)toast(t('Glisse les tuiles pour changer l’ordre'));
