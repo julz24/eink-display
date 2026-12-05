@@ -74,7 +74,7 @@ bool   listMultiDay = false;           // multi-day list (NFL/CFL week): the day
 #define DEF_WIFI_SSID ""
 #define DEF_WIFI_PASS ""
 #define HOSTNAME      "cadre-eink"
-#define FW_VERSION    "1.9.7"
+#define FW_VERSION    "1.9.8"
 #define OTA_PASS      ""      // OTA password for the Arduino IDE (empty = none)
 #define AP_SSID       "Cadre-Eink-Setup"
 
@@ -3261,6 +3261,30 @@ void setupArduinoOTA() {
 
 void setupWeb() {
   server.on("/", HTTP_GET, []() { server.send(200, "text/html; charset=utf-8", INDEX_HTML); });
+  // Icons + manifest: "Install app" / "Add to home screen" in Chrome gets the same icon as the Android app
+  auto icon = [](const char* path, const uint8_t* data, size_t len) {
+    server.on(path, HTTP_GET, [data, len]() {
+      server.sendHeader("Cache-Control", "max-age=604800");
+      server.send_P(200, "image/png", (const char*)data, len);
+    });
+  };
+  icon("/favicon.png",            ICO_FAVICON,           sizeof(ICO_FAVICON));
+  icon("/favicon.ico",            ICO_FAVICON,           sizeof(ICO_FAVICON));
+  icon("/apple-touch-icon.png",   ICO_APPLE_TOUCH_ICON,  sizeof(ICO_APPLE_TOUCH_ICON));
+  icon("/icon-192.png",           ICO_ICON_192,          sizeof(ICO_ICON_192));
+  icon("/icon-512.png",           ICO_ICON_512,          sizeof(ICO_ICON_512));
+  icon("/icon-maskable-192.png",  ICO_ICON_MASKABLE_192, sizeof(ICO_ICON_MASKABLE_192));
+  icon("/icon-maskable-512.png",  ICO_ICON_MASKABLE_512, sizeof(ICO_ICON_MASKABLE_512));
+  server.on("/manifest.webmanifest", HTTP_GET, []() {
+    String m = String("{\"name\":\"") + LG("Cadre e-ink", "E-ink frame") + "\",\"short_name\":\"" + LG("Cadre", "E-ink") +
+      "\",\"id\":\"/\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\","
+      "\"background_color\":\"#121212\",\"theme_color\":\"#121212\",\"icons\":["
+      "{\"src\":\"/icon-192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\",\"purpose\":\"any\"},"
+      "{\"src\":\"/icon-512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\",\"purpose\":\"any\"},"
+      "{\"src\":\"/icon-maskable-192.png\",\"sizes\":\"192x192\",\"type\":\"image/png\",\"purpose\":\"maskable\"},"
+      "{\"src\":\"/icon-maskable-512.png\",\"sizes\":\"512x512\",\"type\":\"image/png\",\"purpose\":\"maskable\"}]}";
+    server.send(200, "application/manifest+json", m);
+  });
   server.on("/api/config", HTTP_GET, hConfigGet);
   server.on("/api/config", HTTP_POST, hConfigPost);
   server.on("/api/status", HTTP_GET, hStatus);
