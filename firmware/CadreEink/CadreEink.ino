@@ -73,7 +73,7 @@ bool   listMultiDay = false;           // multi-day list (NFL/CFL week): the day
 #define DEF_WIFI_SSID ""
 #define DEF_WIFI_PASS ""
 #define HOSTNAME      "cadre-eink"
-#define FW_VERSION    "2.1.2"
+#define FW_VERSION    "2.2.0"
 #define OTA_PASS      ""      // OTA password for the Arduino IDE (empty = none)
 #define AP_SSID       "Cadre-Eink-Setup"
 
@@ -1750,10 +1750,12 @@ bool espnLeague(const String& lg, String& sport, String& league) {
   if (lg == "mlb") { sport = "baseball"; league = "mlb";   return true; }
   if (lg == "nfl") { sport = "football"; league = "nfl";   return true; }
   if (lg == "epl") { sport = "soccer";   league = "eng.1"; return true; }
+  if (lg == "ncaa") { sport = "football"; league = "college-football"; return true; }
   return false;
 }
 String leagueName(const String& lg) {
   if (lg == "epl") return "Premier League";
+  if (lg == "ncaa") return LG("NCAA football", "NCAA football");
   if (lg == "f1") return LG("Formule 1", "Formula 1");
   String u = lg; u.toUpperCase(); return u;
 }
@@ -2282,12 +2284,197 @@ bool slideF1(String& err) {
   return true;
 }
 
+// ---------- NCAA football (ESPN college-football): conference, favourite team, 3 views ----------
+// Slide options: conf = acc | b12 | b10 | sec | p12 | top25 | autres (other FBS teams)
+//                view = day (this week's games) | team (favourite team: results + upcoming) | stand (standings / Top 25)
+//                team = ESPN abbreviation, tid = ESPN team id (filled by the web page)
+struct NcaaConf { const char* id; int group; const char* name; };
+static const NcaaConf NCAA_CONF[] = {{"acc", 1, "ACC"}, {"b12", 4, "Big 12"}, {"b10", 5, "Big Ten"}, {"sec", 8, "SEC"}, {"p12", 9, "Pac-12"},
+                                     {"top25", 0, "Top 25"}, {"autres", 80, "FBS"}};
+static const int NCAA_NCONF = sizeof(NCAA_CONF) / sizeof(NCAA_CONF[0]);
+int ncaaConfIdx(const String& c) { for (int i = 0; i < NCAA_NCONF; i++) if (c == NCAA_CONF[i].id) return i; return 5; }
+static const char* NCAA_BASE = "https://site.api.espn.com/apis/site/v2/sports/football/college-football";
+
+struct NcaaRow { String ab, id, name, full, conf, overall; int rank = 0, prev = 0, group = 0; };   // name: short (screen), full: "Georgia Bulldogs" (web page, logos)
+struct NcaaCache { std::vector<NcaaRow> rows; uint32_t at = 0; };
+std::map<String, NcaaCache> ncaaCache;   // "g<group>" (standings) or "poll" (Top 25)
+
+int recPct(const String& r) {   // "8-1" -> win percentage x1000 (for sorting)
+  int w = r.toInt(), d = r.indexOf('-'), l = d > 0 ? r.substring(d + 1).toInt() : 0;
+  return w + l ? w * 1000 / (w + l) : 0;
+}
+void ncaaStandEntries(JsonArray entries, int group, std::vector<NcaaRow>& v) {
+  for (JsonObject e : entries) {
+    NcaaRow r;
+    r.ab = (const char*)(e["team"]["abbreviation"] | ""); r.ab.toUpperCase();
+    JsonVariant iv = e["team"]["id"]; r.id = iv.is<const char*>() ? String(iv.as<const char*>()) : String(iv.as<long>());
+    r.name = toLatin(e["team"]["shortDisplayName"] | (const char*)(e["team"]["displayName"] | ""));
+    r.full = (const char*)(e["team"]["displayName"] | (const char*)(e["team"]["shortDisplayName"] | ""));
+    r.group = group;
+    for (JsonObject st : e["stats"].as<JsonArray>()) {
+      String n = st["name"] | "";
+      if (n == "overall") r.overall = (const char*)(st["summary"] | (const char*)(st["displayValue"] | ""));
+      else if (n == "vs. Conf.") r.conf = (const char*)(st["summary"] | (const char*)(st["displayValue"] | ""));
+    }
+    if (r.ab.length()) v.push_back(r);
+  }
+}
+// Standings of an ESPN group (conference, or 80 = all FBS split into conferences), cached 30 min
+bool ncaaStandings(int group, std::vector<NcaaRow>*& out, String& err, bool skipP5) {
+  String key = "g" + String(group) + (skipP5 ? "x" : "");
+  NcaaCache& c = ncaaCache[key];
+  if (c.at && millis() - c.at < 1800000UL && !c.rows.empty()) { out = &c.rows; return true; }
+  JsonDocument f;
+  for (JsonObject o : {f["standings"]["entries"][0].to<JsonObject>(), f["children"][0]["standings"]["entries"][0].to<JsonObject>()}) {
+    o["team"]["id"] = true; o["team"]["abbreviation"] = true; o["team"]["shortDisplayName"] = true; o["team"]["displayName"] = true;
+    o["stats"][0]["name"] = true; o["stats"][0]["summary"] = true; o["stats"][0]["displayValue"] = true;
+  }
+  f["children"][0]["id"] = true;
+  JsonDocument doc(&psAlloc);
+  if (!httpJson("https://site.api.espn.com/apis/v2/sports/football/college-football/standings?group=" + String(group), doc, &f, err, UA_BOT)) return false;
+  std::vector<NcaaRow> v;
+  ncaaStandEntries(doc["standings"]["entries"].as<JsonArray>(), group, v);
+  for (JsonObject ch : doc["children"].as<JsonArray>()) {
+    JsonVariant iv = ch["id"]; int gid = iv.is<const char*>() ? atoi(iv.as<const char*>()) : iv.as<int>();
+    if (skipP5 && (gid == 1 || gid == 4 || gid == 5 || gid == 8 || gid == 9)) continue;   // ACC, Big 12, Big Ten, SEC, Pac-12
+    ncaaStandEntries(ch["standings"]["entries"].as<JsonArray>(), gid ? gid : group, v);
+  }
+  if (v.empty()) { err = LG("classement NCAA vide", "empty NCAA standings"); return false; }
+  if (group != 80) std::stable_sort(v.begin(), v.end(), [](const NcaaRow& a, const NcaaRow& b) {
+    int pa = recPct(a.conf), pb = recPct(b.conf); if (pa != pb) return pa > pb; return recPct(a.overall) > recPct(b.overall); });
+  c.rows = v; c.at = millis(); out = &c.rows;
+  return true;
+}
+// AP Top 25 (or the first poll published), cached 30 min
+bool ncaaPoll(std::vector<NcaaRow>*& out, String& err) {
+  NcaaCache& c = ncaaCache["poll"];
+  if (c.at && millis() - c.at < 1800000UL && !c.rows.empty()) { out = &c.rows; return true; }
+  JsonDocument f;
+  f["rankings"][0]["type"] = true;
+  JsonObject r = f["rankings"][0]["ranks"][0].to<JsonObject>();
+  r["current"] = true; r["previous"] = true; r["recordSummary"] = true;
+  r["team"]["id"] = true; r["team"]["abbreviation"] = true; r["team"]["location"] = true; r["team"]["name"] = true; r["team"]["nickname"] = true;
+  JsonDocument doc(&psAlloc);
+  if (!httpJson(String(NCAA_BASE) + "/rankings", doc, &f, err, UA_BOT)) return false;
+  JsonArray polls = doc["rankings"].as<JsonArray>();
+  JsonObject poll;
+  for (JsonObject p : polls) if (String((const char*)(p["type"] | "")) == "ap") { poll = p; break; }
+  if (poll.isNull() && polls.size()) poll = polls[0];
+  std::vector<NcaaRow> v;
+  for (JsonObject k : poll["ranks"].as<JsonArray>()) {
+    NcaaRow x;
+    x.rank = k["current"] | 0; x.prev = k["previous"] | 0;
+    x.overall = (const char*)(k["recordSummary"] | "");
+    x.ab = (const char*)(k["team"]["abbreviation"] | ""); x.ab.toUpperCase();
+    JsonVariant iv = k["team"]["id"]; x.id = iv.is<const char*>() ? String(iv.as<const char*>()) : String(iv.as<long>());
+    x.name = toLatin(k["team"]["location"] | (const char*)(k["team"]["nickname"] | ""));
+    x.full = (const char*)(k["team"]["location"] | (const char*)(k["team"]["nickname"] | ""));
+    String nn = k["team"]["name"] | ""; if (nn.length()) x.full += " " + nn;
+    if (x.ab.length()) v.push_back(x);
+  }
+  if (v.empty()) { err = LG("classement Top 25 indisponible (hors saison ?)", "Top 25 not available (off-season?)"); return false; }
+  c.rows = v; c.at = millis(); out = &c.rows;
+  return true;
+}
+// Team list of a conference choice (web page team picker and id lookup)
+bool ncaaTeams(int ci, std::vector<NcaaRow>*& out, String& err) {
+  const NcaaConf& C = NCAA_CONF[ci];
+  if (C.group == 0) return ncaaPoll(out, err);
+  return ncaaStandings(C.group, out, err, C.group == 80);
+}
+
+// Paginated table: rank | team | 2 columns (standings: conference, overall / Top 25: record, movement)
+void drawNcaaTable(const String& title, const std::vector<NcaaRow>& rows, const String& fav, bool poll) {
+  const int P = rowPitch();
+  SF(u8g2_font_helvB18_tf); const int asc = u8g2.getFontAscent();
+  const int top = 66, head = FH() + 6, per = std::max(1, (480 - top - head) / P);
+  const int n = rows.size(), pages = std::max(1, (n + per - 1) / per);
+  int page = slidePage % pages; slidePage = page; slidePages = pages;
+  String pg; if (pages > 1) { pg = String(page + 1); pg += "/"; pg += String(pages); }
+  leagueBar(title, pg);
+  SF(u8g2_font_helvR18_tf);
+  const int c2 = 776, c1 = c2 - std::max(TW("88-88"), TW(LG("Total", "Overall"))) - 40;
+  int y = top + asc + 4;
+  TR(c1, y, poll ? LG("Bilan", "Record") : "Conf."); TR(c2, y, poll ? LG("Var.", "Move") : LG("Total", "Overall"));
+  for (int xx = 24; xx < 776; xx += 6) cv->drawFastHLine(xx, y + 7, 3, 1);
+  y += head;
+  for (int k = page * per; k < std::min(n, (page + 1) * per); k++) {
+    const NcaaRow& r = rows[k];
+    bool me = fav.length() && r.ab == fav;
+    if (me) { cv->fillRect(16, y - asc - 5, 768, P - 2, 1); u8g2.setForegroundColor(0); }
+    SF(me ? u8g2_font_helvB18_tf : u8g2_font_helvR18_tf);
+    TR(78, y, String(poll ? r.rank : k + 1));
+    SF(u8g2_font_helvB18_tf);
+    T(96, y, fitText(r.name.length() ? r.name : r.ab, c1 - TW("88-88") - 120));
+    SF(me ? u8g2_font_helvB18_tf : u8g2_font_helvR18_tf);
+    if (poll) {
+      TR(c1, y, r.overall);
+      String mv = !r.prev || r.prev > 25 ? String(LG("nouv.", "new")) : r.prev == r.rank ? String("=") : String(r.prev > r.rank ? "+" : "-") + String(abs(r.prev - r.rank));
+      TR(c2, y, mv);
+    } else { TR(c1, y, r.conf); TR(c2, y, r.overall); }
+    if (me) u8g2.setForegroundColor(1);
+    y += P;
+  }
+}
+
+bool slideNCAA(JsonObject sl, String& err) {
+  const int ci = ncaaConfIdx(sl["conf"] | "top25");
+  const NcaaConf& C = NCAA_CONF[ci];
+  String view = sl["view"] | "day", team = sl["team"] | "", tid = sl["tid"] | "";
+  team.trim(); team.toUpperCase();
+  const String confName = ci == 6 ? String(LG("Autres FBS", "Other FBS")) : String(C.name);
+
+  if (view == "stand") {
+    std::vector<NcaaRow>* rows = nullptr;
+    if (C.group == 0) { if (!ncaaPoll(rows, err)) return false; drawNcaaTable(LG("Top 25 (AP)", "Top 25 (AP)"), *rows, team, true); return true; }
+    int group = C.group;
+    if (group == 80) {                                     // other FBS: standings of the favourite team's conference
+      std::vector<NcaaRow>* all = nullptr;
+      if (!team.length() || !ncaaStandings(80, all, err, true)) { if (!ncaaPoll(rows, err)) return false; drawNcaaTable(LG("Top 25 (AP)", "Top 25 (AP)"), *rows, team, true); return true; }
+      for (auto& r : *all) if (r.ab == team) group = r.group;
+      if (group == 80) { err = String(LG("conférence introuvable pour ", "conference not found for ")) + team; return false; }
+    }
+    if (!ncaaStandings(group, rows, err, false)) return false;
+    drawNcaaTable(confName + LG(" · classement", " · standings"), *rows, team, false);
+    return true;
+  }
+
+  if (view == "team" && team.length()) {
+    if (!tid.length()) {                                   // id not saved by the page: look it up in the conference list
+      std::vector<NcaaRow>* rows = nullptr;
+      if (ncaaTeams(ci, rows, err)) for (auto& r : *rows) if (r.ab == team) tid = r.id;
+      if (!tid.length()) { if (!err.length()) err = String(LG("équipe inconnue : ", "unknown team: ")) + team; return false; }
+    }
+    std::vector<Game> g, past, up;
+    if (!fetchEspn(String(NCAA_BASE) + "/teams/" + tid + "/schedule", g, err)) return false;
+    splitGames(g, past, up);
+    drawTeamSchedule(past, up, team);
+    return true;
+  }
+
+  // view == "day": this week's games of the conference (Top 25: ESPN's default scoreboard)
+  if (!listCached()) {
+    std::vector<Game> g;
+    String url = String(NCAA_BASE) + "/scoreboard" + (C.group ? "?groups=" + String(C.group) + "&limit=200" : String(""));
+    if (!fetchEspn(url, g, err)) return false;
+    sortGames(g);
+    if (C.group == 80 && team.length())                    // other FBS: the favourite team's games first
+      std::stable_partition(g.begin(), g.end(), [&](const Game& x) { return x.home == team || x.away == team; });
+    String sub = confName;
+    if (!g.empty()) { sub += " · " + fmtShortDate(g.front().t); if (fmtShortDate(g.back().t) != fmtShortDate(g.front().t)) sub += String(LG(" au ", " to ")) + fmtShortDate(g.back().t); }
+    listStore(g, sub);
+  }
+  drawGameList(listSub, listCache);
+  return true;
+}
+
 bool slideSports(JsonObject sl, String& err) {
   String lg = sl["league"] | "nhl"; lg.toLowerCase();
   sportsLeague = lg;
   if (lg == "f1") return slideF1(err);
   String team = sl["team"] | ""; team.trim();
   if (lg == "cfl") return slideCFL(team, err);
+  if (lg == "ncaa") return slideNCAA(sl, err);
   String sport, league;
   if (!espnLeague(lg, sport, league)) { err = String(LG("ligue inconnue : ", "unknown league: ")) + lg; return false; }
   String base = "https://site.api.espn.com/apis/site/v2/sports/" + sport + "/" + league;
@@ -3159,6 +3346,17 @@ void hStatus() {
 std::map<String, String> teamsCache;   // league -> JSON [{c:code, n:name}]
 void hTeams() {
   String lg = server.arg("league"); lg.toLowerCase();
+  if (lg == "ncaa") {                                      // NCAA: teams of one conference choice, with ESPN ids
+    String err; std::vector<NcaaRow>* rows = nullptr;
+    if (!ncaaTeams(ncaaConfIdx(server.arg("conf")), rows, err)) { server.send(502, "text/plain", err); return; }
+    std::vector<NcaaRow> v = *rows;
+    std::sort(v.begin(), v.end(), [](const NcaaRow& a, const NcaaRow& b) { return a.full < b.full; });
+    JsonDocument out; JsonArray a = out.to<JsonArray>();
+    for (auto& r : v) { JsonObject e = a.add<JsonObject>(); e["c"] = r.ab; e["n"] = r.full; e["i"] = r.id; }
+    String js; serializeJson(out, js);
+    server.send(200, "application/json", js);
+    return;
+  }
   auto it = teamsCache.find(lg);
   if (it != teamsCache.end()) { server.send(200, "application/json", it->second); return; }
   std::vector<std::pair<String, String>> list;   // name, code
@@ -3358,6 +3556,7 @@ void setupWeb() {
   icon("/teamlogos/nfl.png",       TEAMLOGO_NFL,          sizeof(TEAMLOGO_NFL));
   icon("/teamlogos/cfl.png",       TEAMLOGO_CFL,          sizeof(TEAMLOGO_CFL));
   icon("/teamlogos/epl.png",       TEAMLOGO_EPL,          sizeof(TEAMLOGO_EPL));
+  icon("/teamlogos/ncaa.png",      TEAMLOGO_NCAA,         sizeof(TEAMLOGO_NCAA));
   server.on("/manifest.webmanifest", HTTP_GET, []() {
     String m = String("{\"name\":\"") + LG("Cadre e-ink", "E-ink frame") + "\",\"short_name\":\"" + LG("Cadre", "E-ink") +
       "\",\"id\":\"/\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\","
