@@ -592,7 +592,7 @@ const THEMES=['auto','light','dark'],TNAME={auto:'automatique',light:'clair',dar
 function appBar(){setTimeout(()=>{try{document.querySelector('meta[name=theme-color]').content=getComputedStyle(document.body).backgroundColor}catch(e){}},50);if(window.CadreApp)setTimeout(()=>{try{CadreApp.bar(getComputedStyle(document.body).backgroundColor)}catch(e){}},50);}
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',appBar);}catch(e){}
 // Back button: close the open drawer/sheet first; returns true when something was closed
-window.appBack=()=>{if($('drw').classList.contains('on')){closeInfo();return true;}if($('ov').classList.contains('on')){closeM();return true;}return false;};
+window.appBack=()=>{const nv=$('nav');if(nv&&nv.classList.contains('on')){navOpen(false);return true;}if($('drw').classList.contains('on')){closeInfo();return true;}if($('ov').classList.contains('on')){closeM();return true;}return false;};
 // Images shared from the phone (Share -> Cadre e-ink): [{name,type,b64}] -> Photos sheet, ready to convert
 window.appShare=list=>{try{const dt=new DataTransfer();
  for(const o of list){const b=atob(o.b64),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);dt.items.add(new File([u],o.name,{type:o.type||'image/jpeg'}));}
