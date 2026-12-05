@@ -65,6 +65,7 @@
 struct Game { time_t t = 0; String away, home, as, hs, st, det; int wk = 0; };
 struct GrayImg { uint8_t* px = nullptr; int w = 0, h = 0, stride = 0; };   // grayscale image
 struct LogoBmp { uint8_t* bits = nullptr; int w = 0, h = 0; uint32_t failAt = 0; };   // 1-bit league logo
+struct NcaaRow { String ab, id, name, full, conf, overall; int rank = 0, prev = 0, group = 0; };   // NCAA standings row; name: short (screen), full: "Georgia Bulldogs" (web page, logos)
 String sportsLeague;   // current sports slide (set by slideSports)
 bool   listMultiDay = false;           // multi-day list (NFL/CFL week): the day is added to the time
 
@@ -2295,7 +2296,6 @@ static const int NCAA_NCONF = sizeof(NCAA_CONF) / sizeof(NCAA_CONF[0]);
 int ncaaConfIdx(const String& c) { for (int i = 0; i < NCAA_NCONF; i++) if (c == NCAA_CONF[i].id) return i; return 5; }
 static const char* NCAA_BASE = "https://site.api.espn.com/apis/site/v2/sports/football/college-football";
 
-struct NcaaRow { String ab, id, name, full, conf, overall; int rank = 0, prev = 0, group = 0; };   // name: short (screen), full: "Georgia Bulldogs" (web page, logos)
 struct NcaaCache { std::vector<NcaaRow> rows; uint32_t at = 0; };
 std::map<String, NcaaCache> ncaaCache;   // "g<group>" (standings) or "poll" (Top 25)
 
