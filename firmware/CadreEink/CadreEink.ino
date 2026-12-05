@@ -73,7 +73,7 @@ bool   listMultiDay = false;           // multi-day list (NFL/CFL week): the day
 #define DEF_WIFI_SSID ""
 #define DEF_WIFI_PASS ""
 #define HOSTNAME      "cadre-eink"
-#define FW_VERSION    "1.9.9"
+#define FW_VERSION    "2.0.0"
 #define OTA_PASS      ""      // OTA password for the Arduino IDE (empty = none)
 #define AP_SSID       "Cadre-Eink-Setup"
 
@@ -1177,6 +1177,57 @@ void decoVacances() {
   sailboat(690, 436, 110);
 }
 
+// Party: balloons with strings, party hats, confetti and stars
+void balloon(float cx, float cy, float r, bool solid, float sx, float sy) {
+  float ky = cy + r * 1.18f, px = cx, py = ky + 6;
+  for (int i = 1; i <= 28; i++) {                                    // wavy string down to (sx, sy)
+    float t = i / 28.0f, x = cx + (sx - cx) * t + sinf(t * 3 * PI) * 8 * (1 - t), y = ky + 6 + (sy - ky - 6) * t;
+    thick(px, py, x, y, 1.8f, 1); px = x; py = y;
+  }
+  fillEll(cx, cy, r, r * 1.18f, 0, 1);
+  if (!solid) fillEll(cx, cy, r - 5, r * 1.18f - 5, 0, 0);
+  float xs[3] = {cx - 7, cx + 7, cx}, ys[3] = {ky + 9, ky + 9, ky - 3}; fillPolyF(xs, ys, 3, 1);   // knot
+  fillEll(cx - r * 0.4f, cy - r * 0.45f, r * 0.12f, r * 0.26f, 0.45f, solid ? 0 : 1);              // shine
+}
+void partyHat(float cx, float base, float h, float w, float tilt) {
+  float ca = cosf(tilt), sa = sinf(tilt);
+  auto P = [&](float x, float y, float& ox, float& oy) { ox = cx + x * ca - y * sa; oy = base + x * sa + y * ca; };
+  float xs[3], ys[3]; P(-w / 2, 0, xs[0], ys[0]); P(w / 2, 0, xs[1], ys[1]); P(0, -h, xs[2], ys[2]);
+  fillPolyF(xs, ys, 3, 1);
+  for (int k = 1; k <= 3; k++) {                                     // white stripes across the cone
+    float f = k / 4.0f, hw = w / 2 * (1 - f), y = -h * f, b = 4.5f;
+    float qx[4], qy[4]; P(-hw - 1, y + b, qx[0], qy[0]); P(hw + 1, y + b, qx[1], qy[1]); P(hw * 0.92f + 1, y - b, qx[2], qy[2]); P(-hw * 0.92f - 1, y - b, qx[3], qy[3]);
+    fillPolyF(qx, qy, 4, 0);
+  }
+  float tx, ty; P(0, -h - 8, tx, ty); star5(tx, ty, 14, 1);      // star on top
+  float bx, by; P(0, 0, bx, by); fillEll(bx, by, w / 2 + 6, 7, tilt, 1);
+}
+void decoFete() {
+  // confetti everywhere around the text
+  for (int i = 0; i < 140; i++) {
+    float x = drnd() * W, y = drnd() * H, s = 7 + drnd() * 7, a = drnd() * PI;
+    if (!decoFree(x, y, s + 6)) continue;
+    float c = cosf(a), n = sinf(a);
+    switch (i % 4) {
+      case 0: { float hx = s / 2, hy = s * 0.22f, xs[4] = {x - hx * c + hy * n, x + hx * c + hy * n, x + hx * c - hy * n, x - hx * c - hy * n},
+                ys[4] = {y - hx * n - hy * c, y + hx * n - hy * c, y + hx * n + hy * c, y - hx * n + hy * c}; fillPolyF(xs, ys, 4, 1); break; }
+      case 1: cv->fillCircle(x, y, (int)(s * 0.32f), 1); break;
+      case 2: { float xs[3] = {x + c * s * 0.5f, x - c * s * 0.3f - n * s * 0.4f, x - c * s * 0.3f + n * s * 0.4f},
+                ys[3] = {y + n * s * 0.5f, y - n * s * 0.3f + c * s * 0.4f, y - n * s * 0.3f - c * s * 0.4f}; fillPolyF(xs, ys, 3, 1); break; }
+      default: { float px = x - c * s, py = y - n * s;                 // little curly streamer
+                 for (int k = 1; k <= 8; k++) { float t = k / 8.0f, qx = x - c * s + c * 2 * s * t - n * sinf(t * 2 * PI) * 4, qy = y - n * s + n * 2 * s * t + c * sinf(t * 2 * PI) * 4;
+                   thick(px, py, qx, qy, 2.2f, 1); px = qx; py = qy; } }
+    }
+  }
+  // balloons: left and right bunches
+  balloon(68, 118, 42, true, 112, 470);  balloon(132, 62, 28, false, 116, 470); balloon(52, 262, 30, false, 108, 470);
+  balloon(732, 112, 40, false, 688, 470); balloon(668, 62, 28, true, 684, 470); balloon(750, 250, 32, true, 692, 470);
+  for (int sx : {112, 688}) { float xs[4] = {sx - 9.0f, sx + 9.0f, sx + 4.0f, sx - 4.0f}, ys[4] = {462, 462, 476, 476}; fillPolyF(xs, ys, 4, 1); }
+  partyHat(210, 470, 110, 74, -0.18f);
+  partyHat(585, 470, 90, 60, 0.2f);
+  for (auto& g : {DRect{30, 380, 16, 0}, DRect{770, 380, 18, 0}, DRect{250, 40, 12, 0}, DRect{560, 30, 14, 0}}) if (decoFree(g.x0, g.y0, g.x1)) star5(g.x0, g.y0, g.x1, 1);
+}
+
 // ---------- Holidays ----------
 static const char* const FETE_ID[]   = {"halloween", "noel", "stvalentin", "paques", "relache", "stjean", "vacances"};
 static const char* const FETE_NOM[]  = {"Halloween", "Noël", "Saint-Valentin", "Pâques", "Relâche scolaire", "St-Jean-Baptiste", "Vacances"};
@@ -1188,6 +1239,14 @@ const char* feteWish(int i) { return EN ? FETE_WISH[i] : FETE_BON[i]; }
 int feteIndex(const String& id) {
   for (int i = 0; i < 7; i++) if (id == FETE_ID[i]) return i;
   return -1;
+}
+// Decoration index: the 7 holidays, 7 = party ("fete"), -1 = none
+int decorIndex(const String& id) { return id == "fete" ? 7 : feteIndex(id); }
+// Holiday added in the web page: config "fetes" = [{id, name, date YYYY-MM-DD, yearly, decor}], slide fete = "c:<id>"
+JsonObject customFete(const String& fid) {
+  if (fid.startsWith("c:"))
+    for (JsonObject f : cfg["fetes"].as<JsonArray>()) if (fid.substring(2) == (const char*)(f["id"] | "")) return f;
+  return JsonObject();
 }
 void easterDate(int y, int& m, int& d) {   // Meeus/Jones/Butcher algorithm
   int a = y % 19, b = y / 100, c = y % 100, dd = b / 4, e = b % 4, f = (b + 8) / 25, g = (b - f + 1) / 3;
@@ -1269,13 +1328,22 @@ bool slideCountdown(JsonObject sl, String& err) {
   if (!getLocalTime(&t, 50)) { err = LG("heure non synchronisée", "time not synchronized"); return false; }
   const int ty = t.tm_year + 1900;
   const int64_t today = daysFromCivil(ty, t.tm_mon + 1, t.tm_mday);
-  const int fi = feteIndex(sl["fete"] | "");
+  const String fid = sl["fete"] | "";
+  const int fi = feteIndex(fid);
+  JsonObject cf = customFete(fid);
+  if (fid.startsWith("c:") && cf.isNull()) { err = LG("cette fête a été supprimée de la liste", "this holiday was removed from the list"); return false; }
 
   // Date: the one entered, otherwise the next occurrence of the holiday
   int y = 0, m = 0, d = 0;
   String ds = sl["date"] | "";
   ds.trim();
   bool hasDate = ds.length() && sscanf(ds.c_str(), "%d-%d-%d", &y, &m, &d) == 3 && m >= 1 && m <= 12 && d >= 1 && d <= 31;
+  if (!hasDate && !cf.isNull()) {                                     // added holiday: its date, every year if "yearly"
+    String cd = cf["date"] | "";
+    if (sscanf(cd.c_str(), "%d-%d-%d", &y, &m, &d) != 3 || m < 1 || m > 12 || d < 1 || d > 31) { err = LG("date de la fête invalide", "invalid holiday date"); return false; }
+    if (cf["yearly"] | true) { y = ty; if (daysFromCivil(y, m, d) < today) y++; }
+    hasDate = true;
+  }
   if (!hasDate) {
     if (fi < 0 || !feteDate(fi, ty, m, d)) { err = fi == 6 ? LG("date des vacances à choisir (AAAA-MM-JJ)", "pick the vacation date (YYYY-MM-DD)") : LG("date invalide (AAAA-MM-JJ)", "invalid date (YYYY-MM-DD)"); return false; }
     y = ty;
@@ -1288,10 +1356,11 @@ bool slideCountdown(JsonObject sl, String& err) {
   String title = toLatin(sl["title"] | "");
   title.trim();
   if (!title.length() && fi >= 0) title = feteName(fi);
+  if (!title.length() && !cf.isNull()) title = toLatin(cf["name"] | "");   // added holiday without a name: no title
 
   // Decoration: auto = the holiday's own
   String dec = sl["decor"] | "auto";
-  int di = dec == "auto" ? fi : feteIndex(dec);
+  int di = dec != "auto" ? decorIndex(dec) : !cf.isNull() ? decorIndex(cf["decor"] | "") : fi;
   const bool inv = sl["invert"] | false;
 
   // --- Text layout (computed first so the decoration can avoid it) ---
@@ -1371,6 +1440,7 @@ bool slideCountdown(JsonObject sl, String& err) {
     case 4: decoRelache(); break;
     case 5: decoStJean(); break;
     case 6: decoVacances(); break;
+    case 7: decoFete(); break;
   }
   for (auto& k : decoKeep) cv->fillRect(k.x0 + 6, k.y0 + 6, k.x1 - k.x0 - 12, k.y1 - k.y0 - 12, 0);   // clean background under the text
 
@@ -2882,6 +2952,7 @@ String slideLabel(JsonObject s) {
   if (t == "countdown") {
     String tt = s["title"] | ""; int fi = feteIndex(s["fete"] | "");
     if (!tt.length() && fi >= 0) tt = feteName(fi);
+    if (!tt.length()) { JsonObject cf = customFete(s["fete"] | ""); if (!cf.isNull()) tt = (const char*)(cf["name"] | ""); }
     l += ": " + tt;
   }
   if (t == "photo") l += String((const char*)(s["source"] | "local")) == "web" ? " (web)" : LG(" (locales)", " (local)");
@@ -3271,6 +3342,11 @@ void setupWeb() {
   icon("/icon-512.png",           ICO_ICON_512,          sizeof(ICO_ICON_512));
   icon("/icon-maskable-192.png",  ICO_ICON_MASKABLE_192, sizeof(ICO_ICON_MASKABLE_192));
   icon("/icon-maskable-512.png",  ICO_ICON_MASKABLE_512, sizeof(ICO_ICON_MASKABLE_512));
+  icon("/teamlogos/nhl.png",       TEAMLOGO_NHL,          sizeof(TEAMLOGO_NHL));
+  icon("/teamlogos/mlb.png",       TEAMLOGO_MLB,          sizeof(TEAMLOGO_MLB));
+  icon("/teamlogos/nfl.png",       TEAMLOGO_NFL,          sizeof(TEAMLOGO_NFL));
+  icon("/teamlogos/cfl.png",       TEAMLOGO_CFL,          sizeof(TEAMLOGO_CFL));
+  icon("/teamlogos/epl.png",       TEAMLOGO_EPL,          sizeof(TEAMLOGO_EPL));
   server.on("/manifest.webmanifest", HTTP_GET, []() {
     String m = String("{\"name\":\"") + LG("Cadre e-ink", "E-ink frame") + "\",\"short_name\":\"" + LG("Cadre", "E-ink") +
       "\",\"id\":\"/\",\"start_url\":\"/\",\"scope\":\"/\",\"display\":\"standalone\","
