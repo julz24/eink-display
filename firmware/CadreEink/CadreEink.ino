@@ -74,7 +74,7 @@ bool   listMultiDay = false;           // multi-day list (NFL/CFL week): the day
 #define DEF_WIFI_SSID ""
 #define DEF_WIFI_PASS ""
 #define HOSTNAME      "cadre-eink"
-#define FW_VERSION    "2.2.0"
+#define FW_VERSION    "2.3.0"
 #define OTA_PASS      ""      // OTA password for the Arduino IDE (empty = none)
 #define AP_SSID       "Cadre-Eink-Setup"
 
@@ -3105,15 +3105,80 @@ bool slideNewspaper(JsonObject sl, String& err) {
 // =====================================================================
 // Display
 // =====================================================================
-void pushCanvas() {
-  display.setFullWindow();
-  display.fillScreen(GxEPD_WHITE);
-  display.Adafruit_GFX::drawBitmap(0, 0, cv->getBuffer(), W, H, GxEPD_BLACK);
-  display.display(false);
+// Screen refresh, inspired by E-Ink Studio: an identical image is not redrawn, a small change uses the fast partial
+// refresh (~1.6 s, no flashing) from the last image shown, and a full refresh (~4.2 s) cleans the screen regularly.
+// The controller loses its memory in deep sleep, so the previous image is rewritten from PSRAM before each partial.
+#define PARTIAL_MAX        6                    // full refresh after 6 partials in a row
+#define PARTIAL_MAX_AGE    3600000UL            // ... or 1 h after the last full refresh
+#define PARTIAL_MAX_CHANGE (W * H * 3 / 10)     // full refresh if more than 30 % of the pixels change
+#define PARTIAL_MAX_WEAR   (W * H)              // ... or if the partials changed 100 % of the screen in total
+uint8_t* prevFrame   = nullptr;   // last image shown (PSRAM, 1 = black like the canvas)
+bool     prevValid   = false;     // false = screen content unknown (boot): next refresh is full
+bool     prevPhoto   = false;     // last image was a photo (dithered): next refresh is full
+bool     framePhoto  = false;     // image being pushed is a photo (set by showSlide)
+uint8_t  partialRun  = 0;         // partials since the last full refresh
+uint32_t partialWear = 0;         // pixels changed by these partials
+uint32_t lastFullAt  = 0;
+uint32_t renderMs    = 0;         // time to fetch and draw the slide (set by showSlide)
+uint32_t nFull = 0, nPartial = 0, nSkip = 0;
+struct PushInfo { char kind = 0; uint32_t data = 0, write = 0, epd = 0, changed = 0; String why; } lastPush;   // kind: F full, P partial, S skipped
+
+void pushFrame(bool allowPartial) {
+  const size_t N = (size_t)W * H / 8;
+  const uint8_t* buf = cv->getBuffer();
+  if (!prevFrame) prevFrame = (uint8_t*)heap_caps_malloc(N, MALLOC_CAP_SPIRAM);
+  const bool known = prevValid && prevFrame;
+  uint32_t changed = 0;
+  if (known) {
+    const uint32_t* a = (const uint32_t*)buf; const uint32_t* b = (const uint32_t*)prevFrame;
+    for (size_t i = 0; i < N / 4; i++) changed += __builtin_popcount(a[i] ^ b[i]);
+  }
+  lastPush.data = renderMs; renderMs = 0;
+  lastPush.changed = changed;
+  if (known && allowPartial && changed == 0) {                 // identical image: nothing to redraw
+    lastPush.kind = 'S'; lastPush.write = lastPush.epd = 0; lastPush.why = "";
+    nSkip++;
+    logMsg(LG("[écran] image identique, pas de rafraîchissement", "[screen] same image, no refresh"));
+    return;
+  }
+  const char* why = nullptr;                                   // reason for a full refresh (nullptr = partial allowed)
+  if (!allowPartial)                                       why = LG("affichage demandé", "requested");
+  else if (!(cfg["fast"] | true))                          why = LG("rapide désactivé", "fast refresh off");
+  else if (!known)                                         why = LG("écran inconnu", "unknown screen");
+  else if (framePhoto || prevPhoto)                        why = LG("photo", "photo");
+  else if (partialRun >= PARTIAL_MAX)                      why = LG("nettoyage (6 partiels)", "cleanup (6 partials)");
+  else if (millis() - lastFullAt >= PARTIAL_MAX_AGE)       why = LG("nettoyage (1 h)", "cleanup (1 h)");
+  else if (changed > (uint32_t)PARTIAL_MAX_CHANGE)         why = LG("gros changement", "large change");
+  else if (partialWear + changed > (uint32_t)PARTIAL_MAX_WEAR) why = LG("nettoyage (usure)", "cleanup (wear)");
+  uint32_t t1 = millis();
+  if (why) {                                                   // same sequence as GxEPD2_BW::display(false)
+    display.epd2.writeImageForFullRefresh(buf, 0, 0, W, H, true);
+    lastPush.write = millis() - t1; t1 = millis();
+    display.epd2.refresh(false);
+    lastPush.epd = millis() - t1;
+    lastPush.kind = 'F'; lastPush.why = why;
+    partialRun = 0; partialWear = 0; lastFullAt = millis(); nFull++;
+  } else {
+    display.epd2.writeImageToPrevious(prevFrame, 0, 0, W, H, true);   // what the screen shows now
+    display.epd2.writeImage(buf, 0, 0, W, H, true);                   // the new image
+    lastPush.write = millis() - t1; t1 = millis();
+    display.epd2.refresh(true);
+    lastPush.epd = millis() - t1;
+    lastPush.kind = 'P'; lastPush.why = "";
+    partialRun++; partialWear += changed; nPartial++;
+  }
   display.hibernate();
+  if (prevFrame) { memcpy(prevFrame, buf, N); prevValid = true; }
+  prevPhoto = framePhoto;
   renderCount++;
   lastUpd = nowHM();   // shown in the web UI settings (footer toggle)
+  logMsg(LG("[écran] %s%s%s : données %lu ms, envoi %lu ms, écran %lu ms, %lu %% des pixels changés",
+            "[screen] %s%s%s: data %lu ms, send %lu ms, screen %lu ms, %lu %% of pixels changed"),
+         why ? LG("complet", "full") : LG("partiel", "partial"), why ? " (" : "", why ? (String(why) + ")").c_str() : "",
+         (unsigned long)lastPush.data, (unsigned long)lastPush.write, (unsigned long)lastPush.epd,
+         known ? (unsigned long)(changed * 100UL / ((uint32_t)W * H)) : 100UL);
 }
+void pushCanvas() { framePhoto = false; pushFrame(false); }   // status and error screens: always a full refresh
 
 void statusScreen(const String& big, const String& msg, const String& foot) {
   clearCanvas();
@@ -3199,7 +3264,9 @@ void showSlide(int start, bool skipOnFail, int page) {
     fontStep = 0;                                     // status and error screens always at normal size
     renderingSlide = -1;
     if (ok) {
-      pushCanvas();
+      renderMs = millis() - t0;
+      framePhoto = String((const char*)(s["type"] | "")) == "photo";   // photos (all sources) are dithered: full refresh
+      pushFrame(skipOnFail);                            // rotation: partial allowed; "Show now": full refresh
       curSlide = i; curLabel = slideLabel(s);
       if (slidePages > 1) curLabel += " (" + String(slidePage + 1) + "/" + String(slidePages) + ")";
       int d = s["dur"] | 10;
@@ -3237,6 +3304,7 @@ void defaultConfig() {
   cfg["lon"] = -73.75;
   cfg["tz"] = "EST5EDT,M3.2.0,M11.1.0";
   cfg["footer"] = true;
+  cfg["fast"] = true;
   JsonArray s = cfg["slides"].to<JsonArray>();
   JsonObject o;
   o = s.add<JsonObject>(); o["type"] = "weather";   o["on"] = true;  o["dur"] = 10;
@@ -3337,6 +3405,13 @@ void hStatus() {
   d["page"] = slidePage + 1;
   d["pages"] = slidePages;
   d["ota"] = otaBusy;
+  if (lastPush.kind) {                                 // last screen refresh (ⓘ menu)
+    JsonObject p = d["push"].to<JsonObject>();
+    p["k"] = String(lastPush.kind); p["why"] = lastPush.why;
+    p["data"] = lastPush.data; p["write"] = lastPush.write; p["epd"] = lastPush.epd;
+    p["chg"] = prevValid ? (uint32_t)(lastPush.changed * 1000ULL / ((uint32_t)W * H)) : 1000;   // per mille
+    p["nF"] = nFull; p["nP"] = nPartial; p["nS"] = nSkip;
+  }
   struct tm t;
   if (getLocalTime(&t, 5)) { char b[24]; strftime(b, sizeof(b), "%Y-%m-%d %H:%M:%S", &t); d["time"] = b; }
   sendJson(200, d);
